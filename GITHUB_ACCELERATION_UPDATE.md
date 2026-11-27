@@ -1,5 +1,7 @@
 # GitHub 加速服务集成更新说明
 
+本文记录早期版本的镜像加速方案。当前安装入口为 `install.sh`，安装包直接从 GitHub Releases 下载。
+
 ## 🎯 更新概述
 
 本次更新将 [ghproxylist.com](https://ghproxylist.com/) 集成为项目的首选 GitHub 文件加速服务，大幅提升下载成功率和速度。
@@ -8,7 +10,7 @@
 
 ### 1. 修改的文件
 
-#### `quick_install.sh` - 主要更新
+#### 当时的一键安装脚本
 - **新增**: `get_github_mirrors()` 函数，定义镜像优先级
 - **重构**: `download_file()` 函数，支持智能镜像切换
 - **优化**: 下载超时控制和重试机制

@@ -1,405 +1,276 @@
 #!/bin/bash
 
-# Mihomo Linux 安装脚本 v2.0.0 - 重构版
-# 支持多架构、智能下载、完善错误处理
+set -euo pipefail
 
-set -e
+readonly MIHOMO_DIR=/etc/mihomo
+readonly SERVICE_FILE=/etc/systemd/system/mihomo.service
+readonly PROJECT_RAW=https://raw.githubusercontent.com/jwcloverain/mihomo-for-linux-install/master
 
-# 设置变量
-MihomoDir="/etc/mihomo"
-ConfigFile="config.yaml"
-CountryFile="Country.mmdb"
-
-# 加载资源配置
-load_config() {
-    # 尝试加载 resources.conf 配置文件
-    if [ -f "resources.conf" ]; then
-        source resources.conf
-        log_info "已加载 resources.conf 配置文件"
-    else
-        # 内置备用配置
-        log_warn "未找到 resources.conf，使用内置配置"
-        ARCH_x86_64_MIHOMO="mihomo-linux-amd64-compatible-v1.19.12.gz"
-        ARCH_aarch64_MIHOMO="mihomo-linux-arm64-v1.19.12.gz"
-        ARCH_arm64_MIHOMO="mihomo-linux-arm64-v1.19.12.gz"
-        ARCH_armv7l_MIHOMO="mihomo-linux-armv7-v1.19.12.gz"
-        BUILTIN_WEBUI="metacubexd.tgz"
-    fi
-}
-
-# 检测系统架构并返回对应的文件名
-detect_arch_file() {
-    local arch=$(uname -m)
-
-    case $arch in
-        x86_64)
-            echo "${ARCH_x86_64_MIHOMO:-mihomo-linux-amd64-compatible-v1.19.12.gz}"
-            ;;
-        aarch64)
-            echo "${ARCH_aarch64_MIHOMO:-mihomo-linux-arm64-v1.19.12.gz}"
-            ;;
-        arm64)
-            echo "${ARCH_arm64_MIHOMO:-mihomo-linux-arm64-v1.19.12.gz}"
-            ;;
-        armv7l)
-            echo "${ARCH_armv7l_MIHOMO:-mihomo-linux-armv7-v1.19.12.gz}"
-            ;;
-        *)
-            log_error "不支持的架构: $arch"
-            log_error "支持的架构: x86_64, aarch64, arm64, armv7l"
-            exit 1
-            ;;
-    esac
-}
-
-# 检查文件是否为有效的二进制文件（非占位文件）
-is_valid_file() {
-    local filepath=$1
-    local min_size=${MIN_FILE_SIZE:-1000}
-    if [ ! -f "$filepath" ]; then
-        return 1
-    fi
-    local filesize=$(stat -c%s "$filepath" 2>/dev/null || stat -f%z "$filepath" 2>/dev/null || echo 0)
-    if [ "$filesize" -lt "$min_size" ]; then
-        return 1
-    fi
-    return 0
-}
-
-# 从 GitHub 下载文件（支持镜像加速）
-download_file() {
-    local url=$1
-    local output=$2
-    local description=$3
-
-    log_info "正在下载 ${description:-$url}..."
-
-    # 尝试镜像列表
-    local mirror_urls=()
-    if [ ${#MIRRORS[@]} -gt 0 ]; then
-        for mirror in "${MIRRORS[@]}"; do
-            if [ -n "$mirror" ]; then
-                mirror_urls+=("${mirror}${url}")
-            fi
-        done
-    fi
-    # 原始地址作为最后备选
-    mirror_urls+=("$url")
-
-    for try_url in "${mirror_urls[@]}"; do
-        log_info "尝试下载: $try_url"
-        if curl -fSL --connect-timeout "${CONNECT_TIMEOUT:-8}" --max-time "${DOWNLOAD_TIMEOUT:-120}" -o "$output" "$try_url" 2>/dev/null; then
-            if is_valid_file "$output"; then
-                log_success "下载成功: $output"
-                return 0
-            else
-                log_warn "下载的文件无效，尝试下一个镜像..."
-                rm -f "$output"
-            fi
-        fi
-    done
-
-    # 也尝试 wget
-    log_info "curl 下载失败，尝试 wget..."
-    if command -v wget &>/dev/null; then
-        if wget -q --timeout="${DOWNLOAD_TIMEOUT:-120}" -O "$output" "$url" 2>/dev/null; then
-            if is_valid_file "$output"; then
-                log_success "wget 下载成功: $output"
-                return 0
-            fi
-            rm -f "$output"
-        fi
-    fi
-
-    log_error "下载失败: $description"
-    return 1
-}
-
-# 查找文件（支持多个可能的路径）
-find_file() {
-    local filename=$1
-    local search_paths=("." "binaries" "../binaries")
-
-    for path in "${search_paths[@]}"; do
-        if [ -f "$path/$filename" ]; then
-            echo "$path/$filename"
-            return 0
-        fi
-    done
-
-    # 如果在搜索路径中找不到，返回原始文件名（可能在当前目录）
-    echo "$filename"
-    return 0
-}
-
-# 设置分发文件变量
-setup_dist_files() {
-    # 如果变量已经设置（从外部传入），则不覆盖
-    if [ -z "$DistFile1" ]; then
-        local arch_file=$(detect_arch_file)
-        DistFile1=$(find_file "$arch_file")
-        log_info "设置 DistFile1: $DistFile1"
-    else
-        log_info "使用外部设置的 DistFile1: $DistFile1"
-    fi
-
-    if [ -z "$DistFile2" ]; then
-        local webui_file="${BUILTIN_WEBUI:-metacubexd.tgz}"
-        DistFile2=$(find_file "$webui_file")
-        log_info "设置 DistFile2: $DistFile2"
-    else
-        log_info "使用外部设置的 DistFile2: $DistFile2"
-    fi
-}
-
-# 颜色定义
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-BLUE='\033[0;34m'
-NC='\033[0m'
-
-# 日志函数
-log_info() { echo -e "${BLUE}[INFO]${NC} $1"; }
-log_success() { echo -e "${GREEN}[SUCCESS]${NC} $1"; }
-log_warn() { echo -e "${YELLOW}[WARN]${NC} $1"; }
-log_error() { echo -e "${RED}[ERROR]${NC} $1"; }
-
-# 初始化配置和文件变量
-log_info "初始化安装配置..."
-load_config
-setup_dist_files
-
-# 检查 /etc/mihomo 目录是否存在
-if [ -d "$MihomoDir" ]; then
-    read -p "/etc/mihomo 目录已存在，是否覆盖？[y/N]: " choice
-    if [[ ! "$choice" =~ ^[Yy]$ ]]; then
-        echo "取消安装"
-        exit 0
-    fi
-    echo "正在覆盖 /etc/mihomo 目录..."
-    rm -rf "$MihomoDir"
-fi
-
-# 创建 /etc/mihomo 目录
-echo "创建目录 /etc/mihomo..."
-mkdir -p "$MihomoDir"
-
-# 检查并终止正在运行的 mihomo 进程
-echo "检查正在运行的 mihomo 进程..."
-pid=$(pgrep mihomo 2>/dev/null || true)
-if [ -n "$pid" ]; then
-    echo "发现正在运行的 mihomo 进程 (PID: $pid)，正在终止..."
-    kill -9 "$pid" 2>/dev/null || true
-    sleep 1
-    # 再次检查是否成功终止
-    if pgrep mihomo >/dev/null 2>&1; then
-        log_warn "mihomo 进程可能仍在运行，请手动检查"
-    else
-        log_success "mihomo 进程已成功终止"
-    fi
-else
-    echo "未发现运行中的 mihomo 进程"
-fi
-
-# 检查并下载 mihomo 核心文件
-echo "检查 mihomo 核心文件..."
-if ! is_valid_file "$DistFile1"; then
-    log_warn "本地 mihomo 文件不存在或为占位文件，尝试从 GitHub 下载..."
-    local_arch=$(uname -m)
-    case $local_arch in
-        x86_64)  download_name="mihomo-linux-amd64-compatible-${MIHOMO_VERSION:-v1.19.12}.gz" ;;
-        aarch64) download_name="mihomo-linux-arm64-${MIHOMO_VERSION:-v1.19.12}.gz" ;;
-        arm64)   download_name="mihomo-linux-arm64-${MIHOMO_VERSION:-v1.19.12}.gz" ;;
-        armv7l)  download_name="mihomo-linux-armv7-${MIHOMO_VERSION:-v1.19.12}.gz" ;;
-        *)       log_error "不支持的架构: $local_arch"; exit 1 ;;
-    esac
-    download_url="${MIHOMO_DOWNLOAD_URL:-https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_VERSION:-v1.19.12}}/$download_name"
-    mkdir -p binaries
-    DistFile1="binaries/$download_name"
-    download_file "$download_url" "$DistFile1" "mihomo 核心"
-fi
-
-# 检查并下载 WebUI 文件
-echo "检查 WebUI 文件..."
-if ! is_valid_file "$DistFile2"; then
-    log_warn "本地 WebUI 文件不存在或为占位文件，尝试从 GitHub 下载..."
-    webui_url="https://github.com/MetaCubeX/metacubexd/releases/latest/download/compressed-dist.tgz"
-    mkdir -p binaries
-    DistFile2="binaries/metacubexd.tgz"
-    download_file "$webui_url" "$DistFile2" "WebUI 前端" || log_warn "WebUI 下载失败，将跳过前端安装"
-fi
-
-# 解压文件
-echo "解压文件 $DistFile1 和 $DistFile2..."
-if is_valid_file "$DistFile1"; then
-    gunzip -c "$DistFile1" > "$MihomoDir/mihomo"
-    chmod +x "$MihomoDir/mihomo"
-    log_success "mihomo 核心解压完成"
-else
-    log_error "找不到有效的 mihomo 文件: $DistFile1"
-    log_error "请手动下载 mihomo 文件到 binaries/ 目录"
+fail() {
+    printf '错误：%s\n' "$*" >&2
     exit 1
-fi
+}
 
-if is_valid_file "$DistFile2"; then
-    mkdir -p "$MihomoDir/ui"
-    tar -xzf "$DistFile2" -C "$MihomoDir/ui"
-    log_success "WebUI 解压完成"
-else
-    log_warn "找不到有效的 WebUI 文件: $DistFile2，跳过解压"
-fi
+prompt() {
+    local answer
+    if { exec 3<>/dev/tty; } 2>/dev/null; then
+        printf '%s' "$1" >&3
+        if read -r answer <&3; then
+            printf '%s\n' "$answer"
+        fi
+        exec 3>&-
+    fi
+}
 
-# 复制 config.yaml 文件到 /etc/mihomo
-if [ -f "$ConfigFile" ]; then
-    echo "复制 $ConfigFile 到 $MihomoDir..."
-    cp "$ConfigFile" "$MihomoDir/"
-    log_success "config.yaml 复制完成"
-else
-    echo "找不到 config.yaml，跳过复制"
-fi
+github_get() {
+    curl -fsSL --proto '=https' --proto-redir '=https' \
+        --connect-timeout 10 --max-time 180 --retry 2 "$@"
+}
 
-# 复制 Country.mmdb 到 /etc/mihomo
-if [ -f "$CountryFile" ]; then
-    echo "复制 $CountryFile 到 $MihomoDir..."
-    cp "$CountryFile" "$MihomoDir/"
-    log_success "Country.mmdb 复制完成"
-else
-    echo "找不到文件 $CountryFile，跳过复制"
-fi
+download_mihomo() {
+    local stage=$1 arch=$2
+    local release tag url
+    release=$(github_get https://api.github.com/repos/MetaCubeX/mihomo/releases/latest) ||
+        fail '无法获取 Mihomo 最新 Release，请检查到 GitHub 的连接'
+    tag=$(jq -er '.tag_name | strings | select(length > 0)' <<< "$release") ||
+        fail 'Mihomo Release 缺少版本标签'
 
-# 创建 systemd 配置文件
-echo "创建 systemd 配置文件..."
-cat > /etc/systemd/system/mihomo.service << EOF
+    url=$(jq -er --arg arch "$arch" --arg tag "$tag" '
+        .assets as $assets
+        | (if $arch == "amd64" then ["amd64-v1", "amd64-compatible"]
+           else [$arch] end)
+        | map(. as $variant | $assets[] | select(.name == "mihomo-linux-\($variant)-\($tag).gz"))
+        | first | .browser_download_url | strings
+        | select(startswith("https://github.com/MetaCubeX/mihomo/releases/download/"))
+    ' <<< "$release") || fail "Mihomo $tag 没有适用于 $arch 的安装包"
+
+    printf '正在下载 Mihomo %s（%s）…\n' "$tag" "$arch"
+    github_get -o "$stage/mihomo.gz" "$url" || fail 'Mihomo 下载失败'
+    gzip -dc "$stage/mihomo.gz" > "$stage/mihomo" || fail 'Mihomo 安装包解压失败'
+    [[ -s "$stage/mihomo" ]] || fail 'Mihomo 可执行文件为空'
+    chmod 755 "$stage/mihomo"
+    "$stage/mihomo" -v || fail '下载的 Mihomo 无法在当前系统运行'
+}
+
+download_frontend() {
+    local stage=$1 frontend=$2
+    local roots
+    mkdir "$stage/web"
+
+    case "$frontend" in
+        metacubexd)
+            github_get -o "$stage/ui.tgz" \
+                https://github.com/MetaCubeX/metacubexd/releases/latest/download/compressed-dist.tgz ||
+                fail 'MetaCubeXD 下载失败'
+            tar -xzf "$stage/ui.tgz" --no-same-owner --no-same-permissions -C "$stage/web"
+            ;;
+        zashboard)
+            github_get -o "$stage/ui.zip" \
+                https://github.com/Zephyruso/zashboard/releases/latest/download/dist-cdn-fonts.zip ||
+                fail 'Zashboard 下载失败'
+            unzip -q "$stage/ui.zip" -d "$stage/web"
+            ;;
+    esac
+
+    # Release 包可能在根目录或 dist 子目录中包含网页入口。
+    if [[ -f "$stage/web/index.html" ]]; then
+        mv -T "$stage/web" "$stage/ui"
+    else
+        roots=("$stage/web"/*/index.html)
+        [[ ${#roots[@]} -eq 1 && -f "${roots[0]}" ]] || fail '前端安装包缺少 index.html'
+        mv -T "${roots[0]%/index.html}" "$stage/ui"
+    fi
+    printf '%s\n' "$frontend" > "$stage/ui/.frontend_info"
+    printf '%s latest\n' "$frontend" > "$stage/ui/.frontend_version"
+}
+
+ensure_dependencies() {
+    local command package
+    local missing=() packages=()
+    for command in curl jq gzip tar unzip flock; do
+        if ! command -v "$command" >/dev/null; then
+            package=$command
+            [[ "$command" != flock ]] || package=util-linux
+            missing+=("$command")
+            packages+=("$package")
+        fi
+    done
+    [[ ${#missing[@]} -gt 0 ]] || return 0
+
+    if command -v apt-get >/dev/null; then
+        apt-get update
+        apt-get install -y "${packages[@]}"
+    elif command -v dnf >/dev/null; then
+        dnf install -y "${packages[@]}"
+    elif command -v yum >/dev/null; then
+        yum install -y "${packages[@]}"
+    else
+        fail "缺少依赖：${missing[*]}。请用系统包管理器安装后重试"
+    fi
+}
+
+stage_project_files() {
+    local stage=$1 source_dir=$2 file
+    for file in uninstall.sh frontend_manager.sh resources.conf; do
+        if [[ -n "$source_dir" && -f "$source_dir/$file" ]]; then
+            cp "$source_dir/$file" "$stage/$file"
+        else
+            github_get -o "$stage/$file" "$PROJECT_RAW/$file" || fail "下载 $file 失败"
+        fi
+        bash -n "$stage/$file" || fail "$file 的语法检查失败"
+    done
+}
+
+write_default_config() {
+    cat > "$1" <<'EOF'
+port: 7890
+socks-port: 7891
+allow-lan: true
+mode: rule
+log-level: info
+external-controller: 0.0.0.0:9090
+external-ui: ui
+
+dns:
+  enable: true
+  listen: 0.0.0.0:53
+  nameserver:
+    - 8.8.8.8
+    - 1.1.1.1
+
+proxies: []
+
+proxy-groups:
+  - name: PROXY
+    type: select
+    proxies:
+      - DIRECT
+
+rules:
+  - DOMAIN-SUFFIX,local,DIRECT
+  - IP-CIDR,127.0.0.0/8,DIRECT
+  - IP-CIDR,172.16.0.0/12,DIRECT
+  - IP-CIDR,192.168.0.0/16,DIRECT
+  - IP-CIDR,10.0.0.0/8,DIRECT
+  - MATCH,PROXY
+EOF
+}
+
+install_service() {
+    cat > "$SERVICE_FILE" <<'EOF'
 [Unit]
-Description=mihomo Daemon, Another Clash Kernel.
-After=network.target NetworkManager.service systemd-networkd.service iwd.service
+Description=Mihomo Service
+After=network.target
 
 [Service]
 Type=simple
-LimitNPROC=500
-LimitNOFILE=1000000
-CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_SYS_TIME CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE
-AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW CAP_NET_BIND_SERVICE CAP_SYS_TIME CAP_SYS_PTRACE CAP_DAC_READ_SEARCH CAP_DAC_OVERRIDE
-Restart=always
-ExecStartPre=/usr/bin/sleep 1s
+Restart=on-failure
+RestartSec=5s
+WorkingDirectory=/etc/mihomo
 ExecStart=/etc/mihomo/mihomo -d /etc/mihomo
-ExecReload=/bin/kill -HUP \$MAINPID
+ExecReload=/bin/kill -HUP $MAINPID
 
 [Install]
 WantedBy=multi-user.target
 EOF
+    systemctl daemon-reload
+    systemctl enable mihomo
+    systemctl restart mihomo
+}
 
-# 重新加载 systemd 配置
-echo "重新加载 systemd 配置..."
-systemctl daemon-reload
-
-# 启动 mihomo 服务
-echo "启动 mihomo 服务..."
-systemctl start mihomo
-
-# 创建代理控制脚本
-echo "创建代理控制脚本..."
-cat > /etc/mihomo/clash_control.sh << 'EOF'
+install_commands() {
+    local stage=$1 name
+    cat > "$stage/clash-command" <<'EOF'
 #!/bin/bash
-# shellcheck disable=SC2015
-# shellcheck disable=SC2155
-
-# clash快捷指令
-function clashon() {
-    sudo systemctl start mihomo && echo '已开启代理环境' || echo '启动失败: 执行 "systemctl status mihomo" 查看日志' || return 1
-    export http_proxy=http://127.0.0.1:7890
-    export https_proxy=http://127.0.0.1:7890
-    export HTTP_PROXY=http://127.0.0.1:7890
-    export HTTPS_PROXY=http://127.0.0.1:7890
-}
-
-function clashoff() {
-    sudo systemctl stop mihomo && echo '已关闭代理环境' || echo '关闭失败: 执行 "systemctl status mihomo" 查看日志' || return 1
-    unset http_proxy
-    unset https_proxy
-    unset HTTP_PROXY
-    unset HTTPS_PROXY
-}
-
-function clashui() {
-    local local_ip=$(hostname -I | awk '{print $1}')
-    local public_ip=$(curl -s ifconfig.me)
-    local port=9090
-    echo "内网 UI 地址: http://$local_ip:$port/ui"
-    echo "公网 UI 地址: http://$public_ip:$port/ui"
-}
-
-function clashuninstall() {
-    echo "🗑️  启动 Mihomo 卸载程序..."
-    if [ -f "/etc/mihomo/uninstall.sh" ]; then
-        sudo bash /etc/mihomo/uninstall.sh
-    elif [ -f "$(dirname "${BASH_SOURCE[0]}")/uninstall.sh" ]; then
-        sudo bash "$(dirname "${BASH_SOURCE[0]}")/uninstall.sh"
-    else
-        echo "❌ 未找到卸载脚本"
-        echo "请手动下载并运行: https://github.com/ForLoveIcu/mihomo-for-linux-install/raw/master/uninstall.sh"
-        echo "或使用命令: curl -fsSL https://github.com/ForLoveIcu/mihomo-for-linux-install/raw/master/uninstall.sh | sudo bash"
-    fi
-}
-
-function clashfrontend() {
-    echo "🎨 启动前端管理工具..."
-    if [ -f "/etc/mihomo/frontend_manager.sh" ]; then
-        sudo bash /etc/mihomo/frontend_manager.sh "$@"
-    else
-        echo "❌ 前端管理脚本不存在"
-        echo "请重新安装或手动下载: https://github.com/ForLoveIcu/mihomo-for-linux-install/raw/master/frontend_manager.sh"
-    fi
-}
+case "${0##*/}" in
+    clashon) exec systemctl start mihomo ;;
+    clashoff) exec systemctl stop mihomo ;;
+    clashstatus) exec systemctl status mihomo --no-pager ;;
+    clashlog) exec journalctl -u mihomo -f ;;
+    clashrestart) exec systemctl restart mihomo ;;
+    clashui) printf 'Web 管理界面：http://%s:9090/ui/\n' "$(hostname)" ;;
+    clashuninstall) exec bash /etc/mihomo/uninstall.sh "$@" ;;
+    clashfrontend) exec bash /etc/mihomo/frontend_manager.sh "$@" ;;
+esac
 EOF
+    for name in clash{on,off,status,log,restart,ui,uninstall,frontend}; do
+        install -m 755 "$stage/clash-command" "/usr/local/bin/$name"
+    done
+}
 
-# 给脚本加上执行权限
-chmod 755 /etc/mihomo/clash_control.sh
+main() {
+    local arch frontend= source_dir= choice file backup
+    [[ $EUID -eq 0 ]] || fail '请使用 sudo bash install.sh 运行'
+    [[ $(uname -s) == Linux ]] || fail '此脚本需要 Linux 和 systemd'
 
-# 添加到 bashrc 中(自适应检测系统)
-echo "将代理控制命令添加到 bashrc..."
-if [ -f /etc/os-release ]; then
-    . /etc/os-release
-    case "$ID" in
-        ubuntu|debian)
-            BASHRC_FILE="$HOME/.bashrc"
-            ;;
-        centos|rhel|fedora|rocky)
-            BASHRC_FILE="/etc/bashrc"
-            ;;
-        *)
-            BASHRC_FILE="$HOME/.bashrc"
-            ;;
+    case $(uname -m) in
+        x86_64) arch=amd64 ;;
+        aarch64|arm64) arch=arm64 ;;
+        armv7l) arch=armv7 ;;
+        *) fail "不支持的架构：$(uname -m)" ;;
     esac
-else
-    BASHRC_FILE="$HOME/.bashrc"
-fi
 
-if ! grep -q "source /etc/mihomo/clash_control.sh" "$BASHRC_FILE"; then
-    echo "source /etc/mihomo/clash_control.sh" >> "$BASHRC_FILE"
-    log_success "已添加到 $BASHRC_FILE"
-fi
+    command -v systemctl >/dev/null && systemctl show-environment >/dev/null 2>&1 ||
+        fail '此脚本需要正在运行的 systemd'
+    ensure_dependencies
+    exec 9>/run/lock/mihomo-install.lock
+    flock -n 9 || fail '另一个 Mihomo 安装任务正在运行'
 
-# 重新加载配置
-source "$BASHRC_FILE" 2>/dev/null || true
+    if [[ -e "$MIHOMO_DIR/config.yaml" || -f "$MIHOMO_DIR/mihomo" ||
+          -f "$SERVICE_FILE" || -f /opt/mihomo/mihomo ]]; then
+        choice=$(prompt '已检测到 Mihomo，更新核心并保留现有配置和前端？[y/N] ')
+        if [[ "$choice" != [yY] ]]; then
+            printf '已取消安装。\n'
+            return
+        fi
+    fi
 
-echo "安装完成！可以通过以下命令控制代理："
-echo "- 启动代理环境: clashon"
-echo "- 关闭代理环境: clashoff"
-echo "- 查看 Web 面板地址: clashui"
-echo "- 前端界面管理: clashfrontend"
-echo "- 完整卸载程序: clashuninstall"
-echo "注意：执行代理控制命令时需要管理员权限（sudo）。"
+    if [[ ! -f "$MIHOMO_DIR/ui/index.html" ]]; then
+        choice=$(prompt '请选择前端（1 为 MetaCubeXD，2 为 Zashboard）[1] ')
+        case "$choice" in
+            ''|1) frontend=metacubexd ;;
+            2) frontend=zashboard ;;
+            *) fail '请选择 1 或 2' ;;
+        esac
+    fi
 
-# 启动 mihomo 服务并设置代理环境
-log_info "启动 Mihomo 服务..."
-if systemctl start mihomo; then
-    log_success "Mihomo 服务已启动"
-    echo "🌐 管理界面: http://$(hostname -I | awk '{print $1}' 2>/dev/null || echo '127.0.0.1'):9090/ui"
-    echo ""
-    echo "💡 提示：重新加载 shell 配置以使用便捷命令："
-    echo "   source ~/.bashrc"
-else
-    log_error "Mihomo 服务启动失败，请检查日志: journalctl -u mihomo"
-fi
+    if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
+        source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+    fi
+
+    mkdir -p "$MIHOMO_DIR"
+    stage=$(mktemp -d "$MIHOMO_DIR/.install.XXXXXX")
+    trap 'rm -rf -- "$stage"' EXIT
+
+    download_mihomo "$stage" "$arch"
+    if [[ -n "$frontend" ]]; then
+        download_frontend "$stage" "$frontend"
+    fi
+    stage_project_files "$stage" "$source_dir"
+
+    if [[ ! -e "$MIHOMO_DIR/config.yaml" ]]; then
+        write_default_config "$stage/config.yaml"
+        install -m 644 "$stage/config.yaml" "$MIHOMO_DIR/config.yaml"
+    fi
+    if [[ -n "$frontend" ]]; then
+        if [[ -e "$MIHOMO_DIR/ui" || -L "$MIHOMO_DIR/ui" ]]; then
+            # 保留旧安装留下的前端目录，以便手动恢复。
+            backup=$(mktemp -d "$MIHOMO_DIR/ui.backup.XXXXXX")
+            mv -T "$MIHOMO_DIR/ui" "$backup/ui"
+        fi
+        mv -T "$stage/ui" "$MIHOMO_DIR/ui"
+    fi
+    for file in uninstall.sh frontend_manager.sh; do
+        install -m 644 "$stage/$file" "$MIHOMO_DIR/$file"
+    done
+    if [[ ! -e "$MIHOMO_DIR/resources.conf" ]]; then
+        install -m 644 "$stage/resources.conf" "$MIHOMO_DIR/resources.conf"
+    fi
+    install_commands "$stage"
+    mv -fT "$stage/mihomo" "$MIHOMO_DIR/mihomo"
+    install_service
+
+    printf 'Mihomo 安装完成。使用 clashstatus 查看服务状态，使用 clashui 查看面板地址。\n'
+}
+
+main "$@"

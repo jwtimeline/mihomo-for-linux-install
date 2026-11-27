@@ -115,7 +115,7 @@ git push origin feature/your-feature-name
 ### 测试脚本
 ```bash
 # 基本安装测试
-./quick_install.sh
+sudo bash install.sh
 
 # 卸载测试
 ./uninstall.sh

@@ -4,20 +4,18 @@
 
 ## 项目概述
 
-本项目提供了一套完整的 Mihomo 安装解决方案，支持多架构 Linux 系统的自动化部署。通过集成多个 GitHub 镜像加速服务，确保在各种网络环境下都能稳定完成安装。
+安装脚本通过 GitHub Releases 获取 Mihomo 最新稳定版，并按 Linux 架构选择安装包。
 
 ### 核心特性
 
 - **多架构支持**: 自动检测并支持 x86_64、ARM64、ARMv7 架构
-- **镜像加速**: 集成多个 GitHub 文件加速服务，提升下载成功率
-- **智能切换**: 自动故障转移机制，确保安装可靠性
+- **版本自动选择**: 安装时查询 GitHub 最新稳定版
 - **系统集成**: 完整的 systemd 服务配置和管理
 - **多前端支持**: 支持 MetaCubeXD 和 Zashboard 两种 Web 管理界面
 - **便捷管理**: 提供简化的命令行工具
 
 ### 技术实现
 
-- **下载优化**: 多镜像源智能选择，支持文件格式验证
 - **错误处理**: 完善的异常处理和用户反馈机制
 - **系统兼容**: 支持主流 Linux 发行版（Debian、Ubuntu、CentOS、Rocky Linux）
 
@@ -41,22 +39,23 @@
 ### 在线安装
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/ForLoveIcu/mihomo-for-linux-install/master/quick_install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/jwcloverain/mihomo-for-linux-install/master/install.sh | sudo bash
 ```
 
-### 离线安装
+### 从克隆的仓库安装
 
 1. 下载项目文件
 ```bash
-git clone https://github.com/ForLoveIcu/mihomo-for-linux-install.git
+git clone https://github.com/jwcloverain/mihomo-for-linux-install.git
 cd mihomo-for-linux-install
 ```
 
 2. 执行安装脚本
 ```bash
-chmod +x install.sh
-./install.sh
+sudo bash install.sh
 ```
+
+两种方式都需要连接 GitHub。已有安装经确认后更新核心，并保留现有配置和可用的前端。全新安装可选择 MetaCubeXD 或 Zashboard，无交互终端时默认安装 MetaCubeXD。
 
 ## 服务管理
 
@@ -68,6 +67,7 @@ chmod +x install.sh
 - `clashstatus` - 查看服务状态
 - `clashlog` - 查看服务日志
 - `clashrestart` - 重启服务
+- `clashui` - 查看面板地址
 - `clashfrontend` - 前端界面管理
 - `clashuninstall` - 完整卸载
 
@@ -91,13 +91,13 @@ systemctl disable mihomo
 
 ### 配置文件位置
 - 主配置文件: `/etc/mihomo/config.yaml`
-- 安装目录: `/opt/mihomo/`
+- 核心程序: `/etc/mihomo/mihomo`
 - 服务文件: `/etc/systemd/system/mihomo.service`
 
 ### Web 管理界面
 安装完成后，可通过以下地址访问管理界面：
 ```
-http://服务器IP:9090
+http://服务器IP:9090/ui/
 ```
 
 #### 多前端支持
@@ -116,16 +116,16 @@ http://服务器IP:9090
 #### 前端管理命令
 ```bash
 # 查看当前前端信息
-clashfrontend info
+sudo clashfrontend info
 
 # 切换到 MetaCubeXD
-clashfrontend switch metacubexd
+sudo clashfrontend switch metacubexd
 
 # 切换到 Zashboard
-clashfrontend switch zashboard
+sudo clashfrontend switch zashboard
 
 # 交互式前端选择
-clashfrontend
+sudo clashfrontend
 ```
 
 ## 技术架构
@@ -136,16 +136,8 @@ clashfrontend
 - **安装脚本**: 自动化部署工具
 - **前端管理器**: 支持前端切换和管理
 
-### 镜像加速机制
-项目集成了多个 GitHub 镜像服务，按优先级自动选择：
-1. 主要镜像服务
-2. 备用镜像服务
-3. 原始 GitHub 地址（最后备选）
-
-### 文件验证
-- 文件格式检查：确保下载的是正确的二进制文件
-- 文件大小验证：防止下载不完整的文件
-- 自动重试机制：下载失败时自动切换镜像
+### 安装包下载
+核心安装包通过 GitHub API 查询，首次安装所选前端从对应仓库的最新 Release 下载。安装脚本会重试临时网络错误，并在解压成功后更新本地文件。
 
 ## 故障排除
 
@@ -173,13 +165,13 @@ journalctl -u mihomo -f
 
 **方法一：使用便捷命令（推荐）**
 ```bash
-clashuninstall
+sudo clashuninstall
 ```
 
 **方法二：直接运行卸载脚本**
 ```bash
 # 在线卸载
-curl -fsSL https://github.com/ForLoveIcu/mihomo-for-linux-install/raw/master/uninstall.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/jwcloverain/mihomo-for-linux-install/master/uninstall.sh | sudo bash
 
 # 本地卸载（如果已下载）
 sudo bash uninstall.sh

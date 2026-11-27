@@ -46,7 +46,8 @@ confirm_uninstall() {
     echo "将要删除的内容："
     echo "  • Mihomo 系统服务"
     echo "  • /etc/mihomo/ 目录及所有配置文件"
-    echo "  • 便捷命令 (clashon, clashoff, clashui, clashstatus, clashlog, clashrestart)"
+    echo "  • 旧版核心 /opt/mihomo/mihomo（如存在）"
+    echo "  • 便捷命令 (clashon, clashoff, clashui, clashstatus, clashlog, clashrestart, clashfrontend)"
     echo "  • Shell 配置中的相关设置"
     echo "  • 环境变量配置"
     echo ""
@@ -103,20 +104,25 @@ remove_program_files() {
     else
         log_warning "/etc/mihomo/ 目录不存在"
     fi
+
+    if [ -f /opt/mihomo/mihomo ] || [ -L /opt/mihomo/mihomo ]; then
+        rm -f /opt/mihomo/mihomo
+        rmdir /opt/mihomo 2>/dev/null || true
+    fi
 }
 
 # 删除便捷命令
 remove_convenience_commands() {
     log_info "删除便捷命令..."
 
-    local commands=("clashon" "clashoff" "clashui" "clashstatus" "clashlog" "clashrestart" "clashuninstall")
+    local commands=("clashon" "clashoff" "clashui" "clashstatus" "clashlog" "clashrestart" "clashuninstall" "clashfrontend")
     local removed_count=0
 
     for cmd in "${commands[@]}"; do
         if [ -f "/usr/local/bin/$cmd" ]; then
             rm -f "/usr/local/bin/$cmd"
             log_success "已删除便捷命令: $cmd"
-            ((removed_count++))
+            ((++removed_count))
         fi
     done
 
@@ -141,7 +147,7 @@ clean_shell_config() {
                 sed -i '/clash_control\.sh/d' "$config"
                 sed -i '/mihomo.*proxy/d' "$config"
                 log_success "已清理 $config"
-                ((cleaned_system++))
+                ((++cleaned_system))
             fi
         fi
     done
@@ -155,7 +161,7 @@ clean_shell_config() {
                 sed -i '/clash_control\.sh/d' "$user_home/.bashrc"
                 sed -i '/mihomo.*proxy/d' "$user_home/.bashrc"
                 log_success "已清理用户 $username 的 .bashrc"
-                ((cleaned_users++))
+                ((++cleaned_users))
             fi
         fi
     done
@@ -166,7 +172,7 @@ clean_shell_config() {
             sed -i '/clash_control\.sh/d' "/root/.bashrc"
             sed -i '/mihomo.*proxy/d' "/root/.bashrc"
             log_success "已清理 root 用户的 .bashrc"
-            ((cleaned_users++))
+            ((++cleaned_users))
         fi
     fi
 
@@ -201,22 +207,22 @@ verify_uninstall() {
     # 检查服务状态
     if systemctl list-unit-files | grep -q "mihomo.service"; then
         log_error "系统服务文件仍然存在"
-        ((issues++))
+        ((++issues))
     fi
 
     # 检查目录
     if [ -d "/etc/mihomo" ]; then
         log_error "/etc/mihomo/ 目录仍然存在"
-        ((issues++))
+        ((++issues))
     fi
 
     # 检查便捷命令
     local remaining_commands=()
-    local commands=("clashon" "clashoff" "clashui" "clashstatus" "clashlog" "clashrestart" "clashuninstall")
+    local commands=("clashon" "clashoff" "clashui" "clashstatus" "clashlog" "clashrestart" "clashuninstall" "clashfrontend")
     for cmd in "${commands[@]}"; do
         if [ -f "/usr/local/bin/$cmd" ]; then
             remaining_commands+=("$cmd")
-            ((issues++))
+            ((++issues))
         fi
     done
 
