@@ -111,7 +111,7 @@ ensure_dependencies() {
 
 stage_project_files() {
     local stage=$1 source_dir=$2 file
-    for file in uninstall.sh frontend_manager.sh resources.conf; do
+    for file in uninstall.sh frontend_manager.sh subscription.sh resources.conf; do
         if [[ -n "$source_dir" && -f "$source_dir/$file" ]]; then
             cp "$source_dir/$file" "$stage/$file"
         else
@@ -191,9 +191,10 @@ case "${0##*/}" in
     clashui) printf 'Web 管理界面：http://%s:9090/ui/\n' "$(hostname)" ;;
     clashuninstall) exec bash /etc/mihomo/uninstall.sh "$@" ;;
     clashfrontend) exec bash /etc/mihomo/frontend_manager.sh "$@" ;;
+    clashsub) exec bash /etc/mihomo/subscription.sh "$@" ;;
 esac
 EOF
-    for name in clash{on,off,status,log,restart,ui,uninstall,frontend}; do
+    for name in clash{on,off,status,log,restart,ui,uninstall,frontend,sub}; do
         install -m 755 "$stage/clash-command" "/usr/local/bin/$name"
     done
 }
@@ -260,7 +261,7 @@ main() {
         fi
         mv -T "$stage/ui" "$MIHOMO_DIR/ui"
     fi
-    for file in uninstall.sh frontend_manager.sh; do
+    for file in uninstall.sh frontend_manager.sh subscription.sh; do
         install -m 644 "$stage/$file" "$MIHOMO_DIR/$file"
     done
     if [[ ! -e "$MIHOMO_DIR/resources.conf" ]]; then

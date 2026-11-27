@@ -47,7 +47,7 @@ confirm_uninstall() {
     echo "  • Mihomo 系统服务"
     echo "  • /etc/mihomo/ 目录及所有配置文件"
     echo "  • 旧版核心 /opt/mihomo/mihomo（如存在）"
-    echo "  • 便捷命令 (clashon, clashoff, clashui, clashstatus, clashlog, clashrestart, clashfrontend, clashuninstall)"
+    echo "  • 便捷命令 (clashon, clashoff, clashui, clashstatus, clashlog, clashrestart, clashfrontend, clashsub, clashuninstall)"
     echo "  • Shell 配置中的相关设置"
     echo "  • 环境变量配置"
     echo ""
@@ -122,7 +122,7 @@ remove_program_files() {
 remove_convenience_commands() {
     log_info "删除便捷命令..."
 
-    local commands=("clashon" "clashoff" "clashui" "clashstatus" "clashlog" "clashrestart" "clashuninstall" "clashfrontend")
+    local commands=("clashon" "clashoff" "clashui" "clashstatus" "clashlog" "clashrestart" "clashuninstall" "clashfrontend" "clashsub")
     local removed_count=0
 
     for cmd in "${commands[@]}"; do
@@ -229,7 +229,7 @@ verify_uninstall() {
 
     # 检查便捷命令
     local remaining_commands=()
-    local commands=("clashon" "clashoff" "clashui" "clashstatus" "clashlog" "clashrestart" "clashuninstall" "clashfrontend")
+    local commands=("clashon" "clashoff" "clashui" "clashstatus" "clashlog" "clashrestart" "clashuninstall" "clashfrontend" "clashsub")
     for cmd in "${commands[@]}"; do
         if [ -f "/usr/local/bin/$cmd" ]; then
             remaining_commands+=("$cmd")

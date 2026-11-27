@@ -69,6 +69,7 @@ sudo bash install.sh
 - `clashrestart` - 重启服务
 - `clashui` - 查看面板地址
 - `clashfrontend` - 前端界面管理
+- `clashsub` - 导入或更新订阅
 - `clashuninstall` - 完整卸载
 
 ### 系统服务
@@ -93,6 +94,17 @@ systemctl disable mihomo
 - 主配置文件: `/etc/mihomo/config.yaml`
 - 核心程序: `/etc/mihomo/mihomo`
 - 服务文件: `/etc/systemd/system/mihomo.service`
+
+### 导入和更新订阅
+
+```bash
+sudo clashsub set       # 输入订阅链接
+sudo clashsub update    # 用已保存的链接重新下载
+```
+
+订阅链接需返回包含 `proxies` 或 `proxy-providers` 的完整 Clash/Mihomo YAML。脚本用 Mihomo 校验下载的配置，备份原配置到 `/etc/mihomo/config.yaml.bak`，然后替换整个 `config.yaml`。服务正在运行时会重启以应用新配置。如果重启命令失败，脚本会恢复原配置。
+
+输入链接时会隐藏内容，导入成功后将链接保存到仅 root 可读的 `/etc/mihomo/subscription.url`。已安装旧版本的用户也可以在仓库目录运行 `sudo bash subscription.sh set` 或 `sudo bash subscription.sh update`。
 
 ### Web 管理界面
 安装完成后，可通过以下地址访问管理界面：
