@@ -47,14 +47,21 @@ confirm_uninstall() {
     echo "  • Mihomo 系统服务"
     echo "  • /etc/mihomo/ 目录及所有配置文件"
     echo "  • 旧版核心 /opt/mihomo/mihomo（如存在）"
-    echo "  • 便捷命令 (clashon, clashoff, clashui, clashstatus, clashlog, clashrestart, clashfrontend)"
+    echo "  • 便捷命令 (clashon, clashoff, clashui, clashstatus, clashlog, clashrestart, clashfrontend, clashuninstall)"
     echo "  • Shell 配置中的相关设置"
     echo "  • 环境变量配置"
     echo ""
 
-    read -p "确定要继续卸载吗？[y/N]: " -n 1 -r
-    echo
-    if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+    local choice=
+    if { exec 3<>/dev/tty; } 2>/dev/null; then
+        printf '确定要继续卸载吗？[y/N] ' >&3
+        read -r -n 1 choice <&3 || true
+        printf '\n' >&3
+        exec 3>&-
+    elif [[ -f "${BASH_SOURCE[0]:-}" ]]; then
+        read -r -n 1 choice || true
+    fi
+    if [[ "$choice" != [yY] ]]; then
         log_info "卸载已取消"
         exit 0
     fi
@@ -215,6 +222,10 @@ verify_uninstall() {
         log_error "/etc/mihomo/ 目录仍然存在"
         ((++issues))
     fi
+    if [ -e /opt/mihomo/mihomo ] || [ -L /opt/mihomo/mihomo ]; then
+        log_error "旧版核心 /opt/mihomo/mihomo 仍然存在"
+        ((++issues))
+    fi
 
     # 检查便捷命令
     local remaining_commands=()
@@ -267,6 +278,14 @@ main() {
 
     check_root
     confirm_uninstall
+
+    if command -v flock >/dev/null; then
+        exec 9>/run/lock/mihomo-install.lock
+        if ! flock -n 9; then
+            log_error "另一个 Mihomo 安装或卸载任务正在运行"
+            exit 1
+        fi
+    fi
 
     echo ""
     log_info "开始卸载 Mihomo..."
