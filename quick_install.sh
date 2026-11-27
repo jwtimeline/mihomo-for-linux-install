@@ -38,15 +38,15 @@ load_config() {
 
     # 架构文件映射 - 使用正确的文件名
     declare -gA ARCH_FILES=(
-        ["x86_64"]="mihomo-linux-amd64-compatible-v1.19.12.gz"
-        ["aarch64"]="mihomo-linux-arm64-v1.19.12.gz"
-        ["arm64"]="mihomo-linux-arm64-v1.19.12.gz"
-        ["armv7l"]="mihomo-linux-armv7-v1.19.12.gz"
+        ["x86_64"]="mihomo-linux-amd64-compatible-v1.19.34.gz"
+        ["aarch64"]="mihomo-linux-arm64-v1.19.34.gz"
+        ["arm64"]="mihomo-linux-arm64-v1.19.34.gz"
+        ["armv7l"]="mihomo-linux-armv7-v1.19.34.gz"
     )
 
     # 下载地址
-    MIHOMO_BASE_URL="https://github.com/MetaCubeX/mihomo/releases/download/v1.19.12"
-    WEBUI_DOWNLOAD_URL="https://github.com/MetaCubeX/metacubexd/releases/download/v1.189.0/compressed-dist.tgz"
+    MIHOMO_BASE_URL="https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34"
+    WEBUI_DOWNLOAD_URL="https://github.com/MetaCubeX/metacubexd/releases/download/v1.277.1/compressed-dist.tgz"
 
     log_info "已加载内置资源配置 (Mihomo $MIHOMO_VERSION)"
 }
